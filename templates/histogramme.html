@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% macro pct(x) %}{{ "%.2f"|format(x * 100) }} %{% endmacro %}
+
+<h1 class="text-4xl font-black text-center mb-12">Histogrammes et Nuages de mots</h1>
+
+<!-- ===== Histogrammes de fréquence et nuages de mots ===== -->
+<div class="space-y-10">
+  {% for img in images %}
+  <div class="card"><img src="/static/plots/{{ img }}?v={{ v }}" alt="{{ img }}" class="w-full"></div>
+  {% endfor %}
+</div>
+
+<!-- ===== Comparaison des représentations et des classifieurs ===== -->
+<h2 class="text-3xl font-black text-center mt-20 mb-4">Comparaison : 4 représentations × 5 classifieurs</h2>
+
+{% if not comparaison %}
+
+<div class="card">
+  <p class="text-center">{{ erreur_comparaison }}</p>
+</div>
+
+{% else %}
+
+<p class="text-center mb-10 opacity-80">
+  Métriques calculées sur le jeu de test (20 % des livres de chaque groupe). Précision, rappel et F1 sont des moyennes macro sur les deux thèmes du groupe.
+</p>
+
+<div class="space-y-10">
+
+  <!-- Meilleure combinaison -->
+  <div class="card text-center">
+    <h3 class="text-xl font-bold mb-2">Meilleure combinaison (F1 macro, puis accuracy)</h3>
+    <p class="text-2xl font-black mb-4">
+      {{ comparaison.meilleur_global.representation }} + {{ comparaison.meilleur_global.classifieur }}
+    </p>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {% for cle, nom in comparaison.metriques.items() %}
+      <div>
+        <div class="text-sm opacity-70">{{ nom }}</div>
+        <div class="text-2xl font-bold">{{ pct(comparaison.meilleur_global[cle]) }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Résumé par représentation -->
+  <div class="card overflow-x-auto">
+    <h3 class="text-xl font-bold mb-4">Résumé par représentation</h3>
+    <table class="w-full text-sm text-left">
+      <thead>
+        <tr class="border-b border-slate-400/40">
+          <th class="py-2 pr-4">Représentation</th>
+          <th class="py-2 pr-4">Thèmes</th>
+          <th class="py-2 pr-4">Train / Test</th>
+          <th class="py-2 pr-4">Dimensions</th>
+          <th class="py-2 pr-4">Meilleur classifieur</th>
+          <th class="py-2 pr-4">Accuracy</th>
+          <th class="py-2 pr-4">Précision</th>
+          <th class="py-2 pr-4">Rappel</th>
+          <th class="py-2 pr-4">F1</th>
+          <th class="py-2 pr-4">Accuracy moy.</th>
+          <th class="py-2 pr-4">F1 moy.</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in comparaison.resume_rep %}
+        <tr class="border-b border-slate-400/20">
+          <td class="py-2 pr-4 font-bold">{{ l.representation }}</td>
+          <td class="py-2 pr-4">{{ l.themes|join(" / ") }}</td>
+          <td class="py-2 pr-4">{{ l.train }} / {{ l.test }}</td>
+          <td class="py-2 pr-4">{{ l.dimensions }}</td>
+          <td class="py-2 pr-4">{{ l.meilleur }}</td>
+          <td class="py-2 pr-4">{{ pct(l.accuracy) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.precision) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.recall) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.f1) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_accuracy) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_f1) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Résumé par classifieur -->
+  <div class="card overflow-x-auto">
+    <h3 class="text-xl font-bold mb-4">Résumé par classifieur (moyenne sur les 4 représentations)</h3>
+    <table class="w-full text-sm text-left">
+      <thead>
+        <tr class="border-b border-slate-400/40">
+          <th class="py-2 pr-4">Classifieur</th>
+          <th class="py-2 pr-4">Accuracy moy.</th>
+          <th class="py-2 pr-4">Précision moy.</th>
+          <th class="py-2 pr-4">Rappel moy.</th>
+          <th class="py-2 pr-4">F1 moy.</th>
+          <th class="py-2 pr-4">Meilleure représentation</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in comparaison.resume_clf %}
+        <tr class="border-b border-slate-400/20">
+          <td class="py-2 pr-4 font-bold">{{ l.classifieur }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_accuracy) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_precision) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_recall) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.moy_f1) }}</td>
+          <td class="py-2 pr-4">{{ l.meilleure_rep }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Tableau complet -->
+  <div class="card overflow-x-auto">
+    <h3 class="text-xl font-bold mb-1">Résultats détaillés des 20 combinaisons</h3>
+    <p class="text-sm opacity-70 mb-4">
+      Ligne en vert : meilleur classifieur de la représentation. ★ : meilleure combinaison globale. Rang : classement sur les 20 combinaisons (F1, puis accuracy).
+    </p>
+    <table class="w-full text-sm text-left">
+      <thead>
+        <tr class="border-b border-slate-400/40">
+          <th class="py-2 pr-4">Rang</th>
+          <th class="py-2 pr-4">Représentation</th>
+          <th class="py-2 pr-4">Classifieur</th>
+          <th class="py-2 pr-4">Accuracy</th>
+          <th class="py-2 pr-4">Précision</th>
+          <th class="py-2 pr-4">Rappel</th>
+          <th class="py-2 pr-4">F1</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in comparaison.tableau %}
+        <tr class="border-b border-slate-400/20 {% if l.meilleur_rep %}bg-emerald-500/10 font-bold{% endif %}">
+          <td class="py-2 pr-4">{{ l.rang }}{% if l.meilleur_global %} ★{% endif %}</td>
+          <td class="py-2 pr-4">{{ l.representation }}</td>
+          <td class="py-2 pr-4">{{ l.classifieur }}</td>
+          <td class="py-2 pr-4">{{ pct(l.accuracy) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.precision) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.recall) }}</td>
+          <td class="py-2 pr-4">{{ pct(l.f1) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Graphes de comparaison -->
+  {% for section in comparaison.sections %}
+  <div>
+    <h3 class="text-2xl font-black text-center mt-6 mb-2">{{ section.titre }}</h3>
+    <p class="text-center mb-6 opacity-80">{{ section.texte }}</p>
+    <div class="space-y-10">
+      {% for g in section.images %}
+      <div class="card">
+        <h4 class="text-lg font-bold mb-3 text-center">{{ g.titre }}</h4>
+        <img src="/static/plots/{{ g.fichier }}?v={{ comparaison.v }}" alt="{{ g.titre }}" class="w-full">
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+
+</div>
+
+{% endif %}
+
+{% endblock %}

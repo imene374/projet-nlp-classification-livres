@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastText + TF-IDF — Classification</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --carte:#ffffff; --texte:#1e293b; --doux:#64748b;
+    --bord:#e2e8f0; --accent:#6366f1; --ok:#10b981; --ko:#f43f5e;
+    --ok-bg:#d1fae5; --ko-bg:#ffe4e6; --best-bg:#eef2ff;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f172a; --carte:#1e293b; --texte:#e2e8f0; --doux:#94a3b8;
+      --bord:#334155; --accent:#818cf8; --ok:#34d399; --ko:#fb7185;
+      --ok-bg:#064e3b; --ko-bg:#4c0519; --best-bg:#312e81;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--texte);line-height:1.5}
+  .page{max-width:1100px;margin:0 auto;padding:24px 16px 60px}
+  .retour{display:inline-block;margin-bottom:12px;color:var(--accent);text-decoration:none;font-size:.9rem}
+  h1{margin:0 0 4px;font-size:1.7rem}
+  h2{margin:32px 0 12px;font-size:1.25rem}
+  .sous-titre{color:var(--doux);margin:0 0 24px}
+  .carte{background:var(--carte);border:1px solid var(--bord);border-radius:14px;padding:18px 20px}
+  .grille{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .stat .valeur{font-size:1.8rem;font-weight:700;color:var(--accent)}
+  .stat .libelle{color:var(--doux);font-size:.85rem}
+  .etapes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0;padding:0;list-style:none}
+  .etapes li{background:var(--best-bg);border-radius:999px;padding:6px 14px;font-size:.88rem}
+  .etapes li+li::before{content:"→";margin-right:10px;color:var(--doux)}
+  .tableau-scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{padding:9px 12px;text-align:center;border-bottom:1px solid var(--bord)}
+  th{color:var(--doux);font-weight:600;font-size:.8rem;text-transform:uppercase;letter-spacing:.03em}
+  td:first-child,th:first-child{text-align:left}
+  tr.meilleur td{background:var(--best-bg);font-weight:600}
+  .badge{display:inline-block;background:var(--accent);color:#fff;border-radius:999px;
+         padding:1px 9px;font-size:.72rem;margin-left:6px;vertical-align:middle}
+  .barre{height:6px;background:var(--bord);border-radius:99px;margin-top:4px;overflow:hidden}
+  .barre span{display:block;height:100%;background:var(--accent)}
+  .matrices{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+  .matrice td,.matrice th{padding:6px 8px;font-size:.8rem}
+  .matrice td.diag{background:var(--ok-bg);font-weight:700}
+  .matrice td.hors{color:var(--doux)}
+  .matrice td.hors.err{background:var(--ko-bg);color:var(--ko);font-weight:700}
+  details{margin-bottom:10px}
+  summary{cursor:pointer;font-weight:600;padding:12px 16px;background:var(--carte);
+          border:1px solid var(--bord);border-radius:12px}
+  details[open] summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+  details .contenu{border:1px solid var(--bord);border-top:0;border-radius:0 0 12px 12px;
+                   background:var(--carte);padding:8px 12px}
+  .ok{color:var(--ok);font-weight:700}
+  .ko{color:var(--ko);font-weight:700}
+  .note{color:var(--doux);font-size:.85rem;margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <a class="retour" href="{{ url_for('index') }}">← Accueil</a>
+
+  <h1>FastText + TF-IDF</h1>
+  <p class="sous-titre">
+    Classification des livres par thème à partir de vecteurs FastText
+    pondérés par TF-IDF, avec cinq classifieurs.
+  </p>
+
+  <!-- ================= RESUME ================= -->
+  <div class="grille">
+    <div class="carte stat"><div class="valeur">{{ total }}</div><div class="libelle">Livres au total</div></div>
+    <div class="carte stat"><div class="valeur">{{ train }}</div><div class="libelle">Livres d'entraînement (80 %)</div></div>
+    <div class="carte stat"><div class="valeur">{{ test }}</div><div class="libelle">Livres de test (20 %)</div></div>
+    <div class="carte stat"><div class="valeur">{{ dimensions }}</div><div class="libelle">Dimensions du vecteur</div></div>
+    <div class="carte stat"><div class="valeur">{{ labels_noms|length }}</div><div class="libelle">Thèmes (classes)</div></div>
+  </div>
+
+  <!-- ================= METHODE ================= -->
+  <h2>Méthode</h2>
+  <div class="carte">
+    <ol class="etapes">
+      <li>Séparation train / test</li>
+      <li>FastText (skip-gram, n-grammes 3 à 6) entraîné sur le train</li>
+      <li>DF / IDF calculés sur le train</li>
+      <li>Vecteur du livre = moyenne des mots pondérée par TF × IDF</li>
+      <li>5 classifieurs</li>
+    </ol>
+    <p class="note">
+      Thèmes : {% for nom in labels_noms %}{{ nom }}{% if not loop.last %}, {% endif %}{% endfor %}.
+      Le modèle et l'IDF n'utilisent jamais les livres de test.
+    </p>
+  </div>
+
+  <!-- ================= RESULTATS ================= -->
+  <h2>Performances des classifieurs</h2>
+  <div class="carte tableau-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Classifieur</th><th>Accuracy</th><th>Précision</th><th>Rappel</th><th>F1</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in resultats %}
+        <tr class="{{ 'meilleur' if r.modele == meilleur.modele else '' }}">
+          <td>
+            {{ r.modele }}
+            {% if r.modele == meilleur.modele %}<span class="badge">Meilleur</span>{% endif %}
+          </td>
+          <td>{{ "%.2f"|format(r.accuracy * 100) }} %</td>
+          <td>{{ "%.2f"|format(r.precision * 100) }} %</td>
+          <td>{{ "%.2f"|format(r.recall * 100) }} %</td>
+          <td>
+            {{ "%.2f"|format(r.f1 * 100) }} %
+            <div class="barre"><span style="width: {{ r.f1 * 100 }}%"></span></div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="note">
+      Précision, rappel et F1 : moyenne macro sur les classes.
+      Le meilleur classifieur est choisi selon le F1.
+    </p>
+  </div>
+
+  <!-- ================= OOV ================= -->
+  <h2>Mots hors vocabulaire (livres de test)</h2>
+  <div class="grille">
+    <div class="carte stat">
+      <div class="valeur">{{ statistiques_oov.oov_token_rate }} %</div>
+      <div class="libelle">Occurrences OOV ({{ statistiques_oov.oov_tokens }} / {{ statistiques_oov.total_tokens }})</div>
+    </div>
+    <div class="carte stat">
+      <div class="valeur">{{ statistiques_oov.oov_type_rate }} %</div>
+      <div class="libelle">Mots distincts OOV ({{ statistiques_oov.oov_types }} / {{ statistiques_oov.total_types }})</div>
+    </div>
+    <div class="carte stat">
+      <div class="valeur">{{ statistiques_oov.oov_representable_rate }} %</div>
+      <div class="libelle">OOV représentables par FastText ({{ statistiques_oov.oov_representable }} / {{ statistiques_oov.oov_types }})</div>
+    </div>
+  </div>
+  <p class="note">
+    Un mot OOV est absent du vocabulaire du train. FastText peut tout de même
+    lui construire un vecteur grâce à ses n-grammes de caractères.
+  </p>
+
+  <!-- ================= MATRICES ================= -->
+  <h2>Matrices de confusion</h2>
+  <div class="matrices">
+    {% for r in resultats %}
+    <div class="carte tableau-scroll matrice">
+      <strong>{{ r.modele }}</strong>
+      <table>
+        <thead>
+          <tr>
+            <th>Réel ↓ / Prédit →</th>
+            {% for nom in labels_noms %}<th>{{ nom }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for ligne in r.matrice %}
+          {% set i = loop.index0 %}
+          <tr>
+            <td><strong>{{ labels_noms[i] }}</strong></td>
+            {% for valeur in ligne %}
+              {% if loop.index0 == i %}
+                <td class="diag">{{ valeur }}</td>
+              {% else %}
+                <td class="hors {{ 'err' if valeur > 0 else '' }}">{{ valeur }}</td>
+              {% endif %}
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- ================= PREDICTIONS ================= -->
+  <h2>Prédictions livre par livre</h2>
+  {% for r in resultats %}
+  <details {{ 'open' if r.modele == meilleur.modele else '' }}>
+    <summary>{{ r.modele }}{% if r.modele == meilleur.modele %} <span class="badge">Meilleur</span>{% endif %}</summary>
+    <div class="contenu tableau-scroll">
+      <table>
+        <thead>
+          <tr><th>Livre</th><th>Thème réel</th><th>Prédiction</th><th>Résultat</th></tr>
+        </thead>
+        <tbody>
+          {% for p in predictions[r.modele] %}
+          <tr>
+            <td>{{ p.livre }}</td>
+            <td>{{ p.reel }}</td>
+            <td>{{ p.prediction }}</td>
+            <td>{% if p.correct %}<span class="ok">✓ Correct</span>{% else %}<span class="ko">✗ Erreur</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endfor %}
+
+</div>
+</body>
+</html>
